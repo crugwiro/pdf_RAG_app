@@ -1,0 +1,294 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RAG PDF assistant design</title>
+<meta name="claude:search" content="A visual design document for a retrieval-augmented generation app that answers questions about PDFs. It shows diagrams of the ingest and query pipelines, a picture of how vector similarity search works, a glossary of RAG terms, and a table of design decisions. Similar to an architecture overview or system design explainer.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Red+Hat+Display:wght@700&family=Red+Hat+Text:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f4f6fb,#070f26);--ink:light-dark(#0b1f4b,#e6ebf7);--soft:light-dark(#4a5a80,#a9b5d3);--panel:light-dark(#fff,#0f1d42);--line:light-dark(#d5dcec,#24345f);--band:#0b1f4b;--acc:#e0115f;--acc2:light-dark(#e0115f,#ff4f8b)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Red Hat Text",system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Red Hat Display",system-ui,sans-serif;line-height:1.05;margin:0 0 .5em}
+h1{font-size:clamp(32px,5vw,52px)}h2{font-size:clamp(24px,3vw,32px)}h3{font-size:19px}
+.band{padding-block:clamp(28px,4vw,64px);padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
+.in{max-width:1240px;margin:0 auto}
+header.band{background:var(--band);color:#fff}
+header p{max-width:68ch;font-size:17px;color:#d6def2;margin:0}
+header .rag{color:#ff6b9d;font-weight:600}
+nav.scroll{display:flex;gap:18px;margin-top:22px;white-space:nowrap}
+nav a{color:#fff;text-decoration:none;border-bottom:2px solid #ff6b9d;padding-bottom:2px}
+pre,.scroll{overflow-x:auto}code{overflow-wrap:anywhere;font-size:.92em}
+html{scroll-padding-top:24px}
+figure{margin:0;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:clamp(12px,2vw,24px)}
+figure .scroll svg{min-width:720px}
+svg{display:block;width:100%;height:auto}
+figcaption{color:var(--soft);font-size:15px;margin-top:12px;max-width:80ch}
+.hero{margin-top:-28px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:24px;align-items:start}
+.steps{list-style:none;padding:0;margin:0;display:grid;gap:10px}
+.steps li{display:grid;grid-template-columns:34px minmax(0,1fr);gap:12px;align-items:start;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:12px 14px}
+.steps b.n{display:grid;place-items:center;width:30px;height:30px;border-radius:50%;background:var(--band);color:#fff;font-size:14px}
+.steps li.done b.n{background:var(--acc)}
+table{width:100%;border-collapse:collapse;background:var(--panel);border:1px solid var(--line);border-radius:10px;overflow:hidden}
+th,td{text-align:left;vertical-align:top;padding:10px 14px;border-bottom:1px solid var(--line)}
+th{font-family:"Red Hat Display",sans-serif;font-size:15px;background:light-dark(#e9edf7,#13234d)}
+td:first-child{font-weight:600;white-space:nowrap}
+.why{color:var(--soft)}
+.keys{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:14px;padding:0;margin:0;list-style:none}
+.keys li{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:14px 16px}
+.keys strong{display:block;font-family:"Red Hat Display",sans-serif;font-size:17px;margin-bottom:4px}
+.keys li:first-child strong{color:var(--acc2)}
+pre{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:14px 16px;font-size:14px;margin:0}
+.cp{float:right;font:600 14px "Red Hat Text",sans-serif;min-height:44px;padding:0 16px;border-radius:6px;border:1px solid var(--line);background:var(--panel);color:var(--ink);cursor:pointer;margin:0 0 8px 8px}
+.cp:focus-visible,nav a:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+footer{color:var(--soft);font-size:14px}
+@media(max-width:600px){table{font-size:14px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 14px;padding-inline-start:calc(14px + 7em);white-space:normal}.stack td::before{content:attr(data-l);float:inline-start;width:6.5em;margin-inline-start:-7em;font-weight:600;color:var(--soft)}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+
+<header class="band">
+<div class="in">
+<h1>RAG PDF assistant</h1>
+<p>Upload PDFs, ask questions, and get answers that come <em>only</em> from your documents, with the files cited. The pattern is <span class="rag">Retrieval-Augmented Generation</span>: retrieve the relevant text, add it to the prompt, then let Claude write the answer.</p>
+<nav class="scroll" aria-label="Sections"><a href="#flow">How it works</a><a href="#space">Vector search</a><a href="#terms">Terms</a><a href="#decisions">Decisions</a><a href="#build">Build steps</a><a href="#remember">Remember</a></nav>
+</div>
+</header>
+
+<section class="band hero" id="flow">
+<div class="in">
+<figure>
+<div class="scroll">
+<svg viewBox="0 0 1000 380" role="img" aria-label="Two pipelines share Qdrant. Ingest: PDF is chunked, embedded by OpenAI, and upserted into Qdrant. Query: the question is embedded, Qdrant returns the top 5 chunks, and the OpenAI chat model answers from them with sources.">
+<defs>
+<marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker>
+<marker id="arA" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#e0115f"/></marker>
+</defs>
+<g font-family="Red Hat Text, sans-serif" font-size="13" fill="currentColor" text-anchor="middle">
+<text x="20" y="26" text-anchor="start" font-weight="600" font-size="14">1 · Ingest (once per PDF)</text>
+<text x="20" y="246" text-anchor="start" font-weight="600" font-size="14">2 · Query (every question)</text>
+
+<g fill="none" stroke="currentColor" stroke-width="1.5">
+<rect x="20" y="50" width="140" height="64" rx="8"/>
+<rect x="200" y="50" width="140" height="64" rx="8"/>
+<rect x="380" y="50" width="140" height="64" rx="8"/>
+<rect x="20" y="270" width="140" height="64" rx="8"/>
+<rect x="200" y="270" width="140" height="64" rx="8"/>
+<rect x="840" y="270" width="140" height="64" rx="8"/>
+</g>
+<rect x="580" y="40" width="160" height="300" rx="10" fill="#e0115f" fill-opacity=".1" stroke="#e0115f" stroke-width="2"/>
+<rect x="780" y="140" width="200" height="84" rx="8" fill="none" stroke="#e0115f" stroke-width="2"/>
+
+<text x="90" y="78" font-weight="600">PDF</text><text x="90" y="98" opacity=".75">report.pdf</text>
+<text x="270" y="78" font-weight="600">Chunk</text><text x="270" y="98" opacity=".75">~1000 tokens each</text>
+<text x="450" y="78" font-weight="600">Embed</text><text x="450" y="98" opacity=".75">OpenAI · 3072 nums</text>
+<text x="90" y="298" font-weight="600">Question</text><text x="90" y="318" opacity=".75">"Q3 revenue?"</text>
+<text x="270" y="298" font-weight="600">Embed</text><text x="270" y="318" opacity=".75">same model</text>
+<text x="660" y="170" font-weight="600" font-size="15">Qdrant</text>
+<text x="660" y="192" opacity=".8">collection "docs"</text>
+<text x="660" y="214" opacity=".8">point = id</text>
+<text x="660" y="232" opacity=".8">+ vector</text>
+<text x="660" y="250" opacity=".8">+ payload{text, source}</text>
+<text x="880" y="174" font-weight="600" font-size="15">gpt-4o-mini</text>
+<text x="880" y="196" opacity=".8">answers only from</text>
+<text x="880" y="212" opacity=".8">the 5 chunks</text>
+<text x="910" y="298" font-weight="600">Answer</text><text x="910" y="318" opacity=".75">+ sources</text>
+
+<g stroke="currentColor" stroke-width="1.5" fill="none" marker-end="url(#ar)">
+<line x1="160" y1="82" x2="198" y2="82"/>
+<line x1="340" y1="82" x2="378" y2="82"/>
+<line x1="520" y1="82" x2="578" y2="82"/>
+<line x1="160" y1="302" x2="198" y2="302"/>
+<line x1="340" y1="302" x2="578" y2="302"/>
+</g>
+<text x="549" y="72" font-size="12">upsert</text>
+<text x="460" y="292" font-size="12">search top_k = 5</text>
+<g stroke="#e0115f" stroke-width="2" fill="none" marker-end="url(#arA)">
+<polyline points="740,200 760,200 760,182 778,182"/>
+<polyline points="880,224 880,250 910,250 910,268"/>
+</g>
+<text x="760" y="128" font-size="12" fill="#e0115f">contexts + question</text>
+</g>
+</svg>
+</div>
+<figcaption>Both pipelines meet at Qdrant. Ingest fills it once per PDF; every question searches it, and only the 5 closest chunks reach the LLM. Each box runs as an Inngest step, so a failure retries that step only.</figcaption>
+</figure>
+</div>
+</section>
+
+<section class="band" id="space">
+<div class="in grid">
+<figure>
+<svg viewBox="0 0 460 300" role="img" aria-label="Chunks are points in meaning space. The question lands near the revenue chunks, and the five nearest are returned.">
+<g font-family="Red Hat Text, sans-serif" font-size="12" fill="currentColor">
+<rect x="1" y="1" width="458" height="298" rx="8" fill="none" stroke="currentColor" stroke-opacity=".2"/>
+<text x="14" y="24" font-weight="600" font-size="13">Meaning space (3072 dimensions, drawn as 2)</text>
+<circle cx="300" cy="150" r="70" fill="#e0115f" fill-opacity=".08" stroke="#e0115f" stroke-dasharray="5 4"/>
+<g fill="currentColor">
+<circle cx="268" cy="120" r="6"/><circle cx="330" cy="128" r="6"/><circle cx="285" cy="188" r="6"/><circle cx="345" cy="170" r="6"/><circle cx="250" cy="160" r="6"/>
+</g>
+<g fill="currentColor" opacity=".35">
+<circle cx="70" cy="80" r="6"/><circle cx="100" cy="110" r="6"/><circle cx="60" cy="130" r="6"/>
+<circle cx="110" cy="240" r="6"/><circle cx="150" cy="262" r="6"/><circle cx="80" cy="255" r="6"/>
+<circle cx="410" cy="62" r="6"/><circle cx="430" cy="260" r="6"/>
+</g>
+<path d="M300 140l3 7h7l-6 5 2 8-6-5-6 5 2-8-6-5h7z" fill="#e0115f"/>
+<text x="300" y="214" text-anchor="middle" fill="#e0115f" font-weight="600">your question</text>
+<text x="74" y="62" text-anchor="middle" opacity=".7">recipes</text>
+<text x="120" y="288" text-anchor="middle" opacity=".7">holiday policy</text>
+<text x="300" y="72" text-anchor="middle">Q3 revenue chunks</text>
+</g>
+</svg>
+<figcaption>Each dot is one chunk's embedding. Similar meaning puts dots close together (cosine similarity). The question is embedded the same way, and Qdrant returns the 5 closest dots. That is retrieval.</figcaption>
+</figure>
+<div>
+<h2>What a chunk becomes</h2>
+<pre>"...Revenue grew 12% in Q3, driven by..."   chunk
+        │ embed (OpenAI)
+        ▼
+[0.012, -0.044, 0.091, … 3072 numbers]       vector
+        │ upsert (Qdrant)
+        ▼
+Point {
+  id:      uuid5("report.pdf:7"),            same input → same id
+  vector:  [...],                            used to FIND
+  payload: { text: "...Revenue grew 12%...", used to ANSWER
+             source: "report.pdf" }          used to CITE
+}</pre>
+<p class="why">The vector is only for finding. The payload is what you get back and what the LLM reads. Because the id is computed from the file name and chunk number, ingesting the same PDF again replaces its points instead of duplicating them.</p>
+</div>
+</div>
+</section>
+
+<section class="band" id="terms">
+<div class="in">
+<h2>Terms, in plain words</h2>
+<table class="stack"><thead><tr><th>Term</th><th>Meaning</th><th>Here</th></tr></thead><tbody id="tt"></tbody></table>
+</div>
+</section>
+
+<section class="band" id="decisions">
+<div class="in">
+<h2>Every decision and why</h2>
+<table class="stack"><thead><tr><th>Decision</th><th>Why</th><th>Trade-off</th></tr></thead><tbody id="dt"></tbody></table>
+</div>
+</section>
+
+<section class="band" id="build">
+<div class="in grid">
+<div>
+<h2>Build steps</h2>
+<ol class="steps" id="st"></ol>
+</div>
+<div>
+<h2>Run it: four terminals</h2>
+<button class="cp" id="cpb" type="button">Copy</button>
+<pre id="run">docker start qdrantRagDb                                          # :6333
+uv run uvicorn main:app --reload                                  # :8000
+npx inngest-cli@latest dev -u http://127.0.0.1:8000/api/inngest   # :8288
+uv run streamlit run streamlit_app.py                             # :8501</pre>
+<h3 style="margin-top:24px">Prompt sent to the LLM</h3>
+<pre>system: Answer using only the provided context.
+        If the context lacks the answer, say you don't know.
+        Cite the source file names you used.
+user:   Context:
+        - &lt;chunk 1&gt; … &lt;chunk 5&gt;
+        Question: &lt;question&gt;</pre>
+</div>
+</div>
+</section>
+
+<section class="band" id="remember">
+<div class="in">
+<h2>Six things to remember</h2>
+<ul class="keys" id="kk"></ul>
+</div>
+</section>
+
+<footer class="band"><div class="in">The same content is in docs/DESIGN.md in the repo, which is the version to edit.</div></footer>
+
+<script>
+{
+const esc=s=>s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+const terms=[
+['RAG','Retrieval-Augmented Generation: look up relevant facts first, then let the LLM answer from them instead of from memory.','The whole app'],
+['LLM','Large Language Model, the AI that reads and writes text.','OpenAI gpt-4o-mini'],
+['Ingest','"Take in." Getting a document into the system so it can be searched: load, chunk, embed, store.','rag/ingest_pdf function'],
+['Chunk','A small piece of a document. Search is more precise on small pieces, and only the relevant pieces are sent to the LLM.','1000 tokens (≈4000 chars), SentenceSplitter'],
+['Overlap','Neighbouring chunks share some text, so a sentence cut at a boundary still appears whole in one of them.','200 tokens'],
+['Embedding','A list of numbers (a vector) that represents a text\'s meaning. Similar meaning gives similar vectors.','OpenAI text-embedding-3-large'],
+['Embed','To run text through an embedding model to get its vector.','embed_texts()'],
+['Dimension','How many numbers are in each vector. It is fixed per collection.','3072'],
+['Vector DB','A database that stores vectors and quickly finds the ones closest to a given vector.','Qdrant in Docker'],
+['Collection','Qdrant\'s word for a table.','docs'],
+['Point','One row: id + vector + payload. One chunk is one point.','—'],
+['Payload','Data saved beside the vector: the original text and its file. The vector finds; the payload is returned.','{text, source}'],
+['Upsert','Update + insert: add the point, or replace it if that id already exists. No duplicates.','QdrantStorage.upsert()'],
+['Deterministic id','An id computed from the data, so the same input always gets the same id.','uuid5(source:i)'],
+['Retrieval','Similarity search: return the stored points closest to the query vector.','QdrantStorage.search()'],
+['Cosine','The closeness measure. It compares the direction of two vectors: 1 means same meaning, about 0 means unrelated.','Distance.COSINE'],
+['top_k','How many closest chunks to return.','5'],
+['Token','A word-piece, the unit models read. About 4 characters of English.','chunk_size counts tokens'],
+['Context','Retrieved chunk texts pasted into the LLM\'s prompt.','contexts'],
+['Source','The document a context came from, shown as a citation.','sources'],
+['Grounding','The answer is backed by the given context. The opposite is hallucination: stating unsupported things.','System prompt rule'],
+['Pydantic','A library for typed data models with validation. It checks fields and types and converts to and from JSON.','custom_types.py'],
+['Serialize','Turn a Python object into JSON to save or send it, and back again.','Inngest step results'],
+['FastAPI','A web framework that turns Python functions into HTTP endpoints.','main.py'],
+['Uvicorn','The server that runs the FastAPI app.','uvicorn main:app'],
+['Inngest','A workflow engine. An event triggers a function, which runs as steps that are retried and recorded.','Ingest + query'],
+['Event','A named message with data that starts a function.','rag/ingest_pdf'],
+['Step','A checkpoint in a function. Finished steps aren\'t re-run on retry; their saved results are reused.','ctx.step.run()'],
+['Idempotent','Safe to run twice with the same result.','Upsert + uuid5'],
+['Streamlit','Python library for quick web UIs.','streamlit_app.py']
+];
+const dec=[
+['Python 3.12 with uv','llama-index needs 3.9+; uv locks versions.','—'],
+['OpenAI gpt-4o-mini writes answers','Cheapest model on your key: $0.15 in, $0.60 out per 1M tokens, about $0.001 a question.','gpt-5.4-mini for harder questions'],
+['OpenAI text-embedding-3-large for embeddings','Same provider and key as the answers.','Voyage AI or local FastEmbed; switching means re-ingesting'],
+['3072 dimensions, cosine','That is the model\'s output size; cosine is standard for text.','Must match the model exactly'],
+['Qdrant in Docker, ./qdrant_storage','Free, local, has a dashboard; data survives the container.','Qdrant Cloud to deploy'],
+['One collection, payload {text, source}','Simple, and source enables citations.','Add page numbers later'],
+['Ids from uuid5(source:chunk_index)','Re-ingest overwrites instead of duplicating, so retries are safe.','A shorter new version leaves old extra chunks'],
+['Chunks of 1000 tokens, 200 overlap','A common start: specific but holds a whole idea.','Tune on your PDFs'],
+['top_k = 5','Enough context without flooding the prompt.','Raise for broad questions'],
+['Inngest runs ingest and query as steps','Retries, checkpoints, and a run-by-run dashboard.','Plain endpoints are simpler, with none of that'],
+['LLM called in step.run with the openai SDK','Clear code; Inngest still saves and retries it.','step.ai.infer'],
+['Answer only from context','Fewer hallucinations, traceable answers.','—'],
+['Pydantic models for step results','Step results are JSON; typed models keep them safe.','Plain dicts'],
+['Streamlit UI','Pure Python, about 60 lines.','React for production'],
+['Secrets only in .env, which is git-ignored','Keys must never be committed or shared.','—']
+];
+const steps=[
+[1,'Qdrant container + QdrantStorage class','vector_db.py',true],
+[2,'Fix config','OPENAI_API_KEY, .env and uploads/ ignored, .env unstaged',true],
+[3,'Load, chunk, embed','data_loader.py',true],
+[4,'Pydantic models','custom_types.py',true],
+[5,'Ingest function','main.py · rag/ingest_pdf',true],
+[6,'Query function with the LLM','main.py · rag/query_pdf_ai',true],
+[7,'Streamlit UI','streamlit_app.py',true],
+[8,'End-to-end test','Ingest, ask, re-ingest, ask something off-topic',false]
+];
+const keys=[
+['Same model for both','Embed questions and chunks with the same model, or the vectors can\'t be compared.'],
+['Dimension is fixed','A new embedding model means a new collection and re-ingesting.'],
+['Vector finds, payload answers','Always store the original text in the payload.'],
+['The LLM sees only top_k chunks','Bad chunks give bad answers; chunking is the first thing to tune.'],
+['Upsert + fixed ids = safe retries','Inngest can retry any step without creating duplicates.'],
+['Secrets live in .env','Never in code, git, or chat.']
+];
+document.getElementById('tt').innerHTML=terms.map(r=>'<tr>'+r.map((c,i)=>'<td'+(i===2?' class="why"':'')+'>'+esc(c)+'</td>').join('')+'</tr>').join('');
+document.getElementById('dt').innerHTML=dec.map(r=>'<tr>'+r.map((c,i)=>'<td'+(i===2?' class="why"':'')+'>'+esc(c)+'</td>').join('')+'</tr>').join('');
+document.getElementById('st').innerHTML=steps.map(([n,t,d,ok])=>'<li'+(ok?' class="done"':'')+'><b class="n">'+(ok?'✓':n)+'</b><div><strong>'+esc(t)+'</strong><br><span class="why">'+esc(d)+'</span></div></li>').join('');
+document.getElementById('kk').innerHTML=keys.map(([t,d])=>'<li><strong>'+esc(t)+'</strong>'+esc(d)+'</li>').join('');
+const b=document.getElementById('cpb');
+b.addEventListener('click',async()=>{try{await navigator.clipboard.writeText(document.getElementById('run').textContent);b.textContent='Copied'}catch(e){b.textContent='Select and copy'}setTimeout(()=>b.textContent='Copy',1800)});
+}
+</script>
+</body>
+</html>
